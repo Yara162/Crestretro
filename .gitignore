@@ -1,0 +1,17 @@
+# Disk images and card dumps — multi-GB, kept locally only, never pushed.
+image/
+*.img
+*.img.*
+*.sha256
+*.write.log
+*.log
+
+# Offline-edit scratch
+*.orig
+*.check
+*.new
+
+# OS cruft
+Thumbs.db
+desktop.ini
+.DS_Store
