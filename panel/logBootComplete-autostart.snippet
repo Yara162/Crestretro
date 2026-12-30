@@ -1,0 +1,5 @@
+# Appended to /system/bin/logBootComplete.sh (eMMC) to boot straight into RetroArch.
+# Original backed up to /data/logBootComplete.sh.bak on the panel.
+# --- TSWGameNotCube autostart: boot into RetroArch ---
+( /system/bin/busybox sleep 8; /system/bin/sh /data/tsw-games-up.sh ) >/dev/null 2>&1 &
+# --- end TSWGameNotCube ---
