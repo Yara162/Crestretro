@@ -21,8 +21,11 @@
 #define KEY_HOME 102
 #endif
 
+/* Reorder-to-front when RetroArch is alive; a fresh launch after a crash still gets
+ * our config (right UI + network-remote so the controller works). */
 static const char *RA =
-  "am start --activity-reorder-to-front -n com.retroarch.ra32/com.retroarch.browser.retroactivity.RetroActivityFuture";
+  "am start --activity-reorder-to-front -n com.retroarch.ra32/com.retroarch.browser.retroactivity.RetroActivityFuture "
+  "-e CONFIGFILE /mnt/sdcard/RetroArch/retroarch.cfg";
 static const char *BT = "am start -a android.settings.BLUETOOTH_SETTINGS";
 static const char *VUP = "input keyevent 24";
 static const char *VDN = "input keyevent 25";
