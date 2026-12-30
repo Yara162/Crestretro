@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Games</title>
+<style>
+  body{margin:0;height:100%;background:#0f1115;color:#eef1f6;font-family:sans-serif;overflow:hidden}
+  header{position:fixed;top:0;left:0;right:0;background:#0f1115;padding:12px 14px 8px;z-index:5;box-shadow:0 6px 16px #0008}
+  .row1{display:flex;align-items:center}
+  h1{font-size:20px;margin:0 8px 0 2px}
+  #count{color:#8b94a7;font-size:13px;margin-left:auto}
+  #q{flex:1;min-width:0;background:#1b1f27;border:1px solid #2a3140;color:#eef1f6;border-radius:12px;padding:12px 14px;font-size:17px;outline:none}
+  .tabs{margin-top:10px;font-size:0}
+  .tab{display:inline-block;width:25%;text-align:center;padding:11px 0;background:#1b1f27;color:#8b94a7;font-weight:bold;font-size:15px}
+  .tab.on{background:#2a3140;color:#eef1f6}
+  #list{position:absolute;top:118px;bottom:0;left:0;right:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 10px 24px}
+  .g{display:flex;align-items:center;background:#1b1f27;border-radius:12px;padding:15px 16px;margin:7px 0}
+  .g:active{background:#2a3140}
+  .pill{font-size:11px;font-weight:bold;padding:4px 8px;border-radius:7px;color:#0d0f13;margin-right:12px;white-space:nowrap}
+  .SNES{background:#5a7bd6}.Genesis{background:#d6655a}.N64{background:#c9a13b}
+  .nm{flex:1;min-width:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #toast{position:fixed;left:50%;bottom:26px;background:#37c871;color:#06120a;font-weight:bold;padding:14px 22px;border-radius:14px;display:none;z-index:9;font-size:17px;margin-left:-120px;width:240px;text-align:center}
+  #empty{color:#8b94a7;text-align:center;padding:40px}
+</style>
+</head>
+<body>
+<header>
+  <div class="row1"><h1>Games</h1><span id="count"></span></div>
+  <input id="q" placeholder="Search games..." autocomplete="off">
+  <div class="tabs">
+    <span class="tab on" data-s="">All</span><span class="tab" data-s="SNES">SNES</span><span class="tab" data-s="Genesis">Genesis</span><span class="tab" data-s="N64">N64</span>
+  </div>
+</header>
+<div id="list"><div id="empty">Loading...</div></div>
+<div id="toast"></div>
+<script>
+var ALL=[], flt="", q="";
+var list=document.getElementById('list'), toast=document.getElementById('toast'), count=document.getElementById('count');
+function esc(s){return s.replace(/[&<>]/g,function(c){return c=='&'?'&amp;':c=='<'?'&lt;':'&gt;';});}
+function render(){
+  var ql=q.toLowerCase(), items=[], i;
+  for(i=0;i<ALL.length;i++){
+    var g=ALL[i];
+    if(flt && g.sys!==flt) continue;
+    if(ql && g.name.toLowerCase().indexOf(ql)<0) continue;
+    items.push(g);
+  }
+  count.innerHTML=items.length+' / '+ALL.length;
+  if(!items.length){ list.innerHTML='<div id="empty">No matches</div>'; return; }
+  var cap=items.length>600?600:items.length, h='';
+  for(i=0;i<cap;i++){
+    h+='<div class="g" data-i="'+items[i].i+'"><span class="pill '+items[i].sys+'">'+items[i].sys+'</span><span class="nm">'+esc(items[i].name)+'</span></div>';
+  }
+  if(items.length>cap) h+='<div id="empty">+'+(items.length-cap)+' more - keep typing to narrow</div>';
+  list.innerHTML=h;
+}
+list.onclick=function(e){
+  var el=e.target; while(el && el.className && el.className.indexOf('g')!==0) el=el.parentNode;
+  if(!el||!el.getAttribute) return;
+  var i=el.getAttribute('data-i'); if(i===null) return;
+  var nm=el.getElementsByTagName('span')[1].innerHTML;
+  toast.innerHTML='Launching '+nm+'...'; toast.style.display='block';
+  var x=new XMLHttpRequest(); x.open('GET','/launch?i='+i,true); x.send();
+  setTimeout(function(){toast.style.display='none';},2600);
+};
+var tabs=document.getElementsByClassName('tab'), t;
+for(t=0;t<tabs.length;t++){
+  tabs[t].onclick=(function(tab){return function(){
+    for(var k=0;k<tabs.length;k++) tabs[k].className='tab';
+    tab.className='tab on'; flt=tab.getAttribute('data-s'); render();
+  };})(tabs[t]);
+}
+document.getElementById('q').oninput=function(){ q=this.value; render(); };
+var xhr=new XMLHttpRequest();
+xhr.open('GET','/games.json',true);
+xhr.onreadystatechange=function(){
+  if(xhr.readyState!==4) return;
+  if(xhr.status===200){ try{ ALL=JSON.parse(xhr.responseText); render(); }catch(err){ list.innerHTML='<div id="empty">Bad data: '+err+'</div>'; } }
+  else { list.innerHTML='<div id="empty">Load failed ('+xhr.status+')</div>'; }
+};
+xhr.send();
+</script>
+</body>
+</html>

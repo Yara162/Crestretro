@@ -68,12 +68,41 @@ Solution: **`tools/tsw-pad-bridge.c`** — a tiny static ARM binary that runs on
 panel, reads the 8BitDo straight from its evdev node, and sends **RetroArch Network
 Remote** UDP packets to `127.0.0.1:55400`, bypassing the framework entirely.
 
-- 8BitDo Pro 2 in **X mode over Bluetooth** (A/D modes wouldn't pair); pairs as an
-  Xbox controller.
+- 8BitDo Pro 2 in **X mode, WIRED USB** (045e:028e, enumerates as an Xbox 360 pad via
+  `xpad`). We moved off Bluetooth: BT connects fine but **drops every few minutes**, and
+  each reconnect makes RetroArch re-init its network layer → eventual `freeaddrinfo`
+  SIGSEGV crash. Wired gameplay is crash-free.
 - RetroArch config: `network_remote_enable`, `network_remote_base_port = 55400`,
   `network_remote_enable_user_p1`.
 - Build: `arm-linux-musleabihf-gcc -O2 -static -no-pie -s` (the DOOM musl toolchain).
-- Start it **detached** (`busybox setsid … &`) so it survives the shell closing.
+- Start it **detached** (`busybox setsid … &`) so it survives the shell closing. The
+  bridge auto-detects the pad by name and reopens on disconnect.
+
+### The wired "44s drop" and the re-enumerate fix
+
+The USB-A port is the SoC **OTG** port (`lm0`/`usb2`). The wired pad enumerates cleanly
+at ~3.7 s into boot, but Android's USB stack **resets the OTG host port at ~44 s**
+(`dmesg`: "Disconnect cb-Host") and the pad drops. This is **not** the `init.usb.rc`
+`enable 0` handler — it still happens with `sys.usb.config=host` (an unhandled value), so
+it's baked into `UsbDeviceManager`/system_server init and can't be stopped from userspace
+(would need a boot.img/system reflash). This OTG also **cannot hot-plug** (a physical
+replug after boot does nothing — the reset turns off the port's connect-detect).
+
+The only thing that re-enumerates it: **re-probe the dwc_otg driver + VBUS power-cycle**
+(`tools/tsw-reconnect.sh` → `panel/tsw-reconnect.sh`):
+`echo lm0 > /sys/bus/logicmodule/drivers/dwc_otg/{unbind,bind}` (restores connect-detect),
+then `echo 0 > /sys/devices/lm0/buspower; sleep 6; echo 1 > …` (VBUS off/on so the
+still-connected pad re-presents). The bridge then reopens the new node and the pad holds.
+
+**DANGER:** a dwc_otg rebind **crashes the panel into a reboot** when done during boot
+settling, or when **prefixed with `am start`** (the Home combo did this), or auto-run from
+the autostart (it **boot-looped** — recovery required pulling the card and restoring the
+autostart offline with `tools/read-region.ps1` + `tools/write-region.ps1`). A rebind
+**alone, detached, at a quiet post-boot moment is reliable.** So re-enumerate is a
+**manual** action bound to the **Light** side-key (`tsw-keys.c` → `tsw-reconnect.sh`,
+rebind only, never with `am start`; the script self-guards: skips if a pad is already
+present or if `uptime < 90`). **Per-boot: the pad is absent after boot; press Light once →
+controller up in ~15 s.**
 
 ## Bring it all up after a boot
 
@@ -81,13 +110,29 @@ Remote** UDP packets to `127.0.0.1:55400`, bypassing the framework entirely.
 (it grabs the input devices), finds the 8BitDo node, starts the bridge detached, and
 launches RetroArch. Run it after each boot until a true boot-autostart is in place.
 
+## Side keys
+
+`tools/tsw-keys.c` (compiled, runs from `/data/tsw-keys`, started by the boot script)
+reads the panel's side hard-keys (on the `ft5x06` touch device, `event1`) and acts:
+
+- **Home** → bring RetroArch to front (`am start --activity-reorder-to-front`).
+- **Light** → **re-enumerate the wired controller** (`sh /data/tsw-reconnect.sh`; rebind
+  only, never with `am start`). Repurposed from the old Bluetooth-settings action since
+  we're wired now.
+- **Up / Down** → volume (`input keyevent 24/25`).
+
 ## Still open / nice-to-have
 
 - **Boot-straight-to-RetroArch: DONE.** Hook appended to eMMC
   `/system/bin/logBootComplete.sh` (backup at `/data/logBootComplete.sh.bak`) runs
   `/data/tsw-games-up.sh` ~8 s after boot: mounts the games partition, starts the
-  bridge + side-key watcher, plays the 10 s intro, launches RetroArch.
+  bridge + side-key watcher, plays the 10 s intro, launches RetroArch. The controller
+  re-enumerate is **deliberately NOT** auto-run here (it boot-loops) — press Light.
 - **ROMs: DONE** (see Games storage).
+- **Overlays off:** `fps_show`/`framecount_show`/`memory_show`/`statistics_show = false`
+  (do **not** use `video_font_enable=false` — it segfaults RetroArch on input).
+- Touch launcher (`tools/tsw-launcher.c` + `tools/launcher-index.html`): a localhost
+  web game-picker, built but not wired into autostart (controller now drives RA directly).
 - Sort SNES vs Genesis into per-system folders (they share `.zip`; remount rw to do it).
-- Per-system core associations / playlists so picking a game doesn't prompt for a core.
+- Fullscreen is pillarboxed; try `aspect_ratio_index` custom + `custom_viewport_*`.
 - N64 speed on the Mali-450 varies by title.

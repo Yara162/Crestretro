@@ -12,6 +12,9 @@ busybox mkdir -p $ROMS
 busybox grep -q " $ROMS " /proc/mounts || busybox mount -t ext4 -o ro,noatime $ROMDEV $ROMS 2>/data/roms-mount.log
 busybox pgrep -f tsw-pad-bridge >/dev/null 2>&1 || busybox setsid /data/tsw-pad-bridge 127.0.0.1 55400 </dev/null >/data/bridge.log 2>&1 &
 busybox pgrep -f /data/tsw-keys >/dev/null 2>&1 || busybox setsid /data/tsw-keys </dev/null >/data/keys-daemon.log 2>&1 &
+# Controller re-enumeration is NOT auto-run here: a driver rebind during boot
+# crashes the panel (boot loop). It is a manual action instead - see
+# /data/tsw-reconnect.sh, triggered by a side button at a quiet moment.
 # Cores self-heal: RetroArch's core dir lives in its app data and is wiped if the
 # app is ever reinstalled. Keep a copy on the card and restore it when it's missing.
 CORES=/data/data/com.retroarch.ra32/cores

@@ -1,7 +1,10 @@
 /* tsw-keys: read the panel's side hard-keys straight from evdev (no getevent
  * pipe buffering, so presses act instantly) and run the mapped action.
  *   Home (KEY_HOME)        -> bring RetroArch to front (reorder, no reload)
- *   Light (KEY_MUTE)       -> open Android Bluetooth settings
+ *   Light (KEY_MUTE)       -> re-enumerate the wired controller (rebind+VBUS).
+ *                             Rebind ALONE is reliable; do NOT prefix am-start
+ *                             (the Home combo crashed the panel). Script self-
+ *                             guards (skip if pad present / too early in boot).
  *   Up (KEY_VOLUMEUP)      -> volume up
  *   Down (KEY_VOLUMEDOWN)  -> volume down
  * Build: arm-linux-musleabihf-gcc -O2 -static -no-pie -s -o tsw-keys tsw-keys.c
@@ -26,7 +29,8 @@
 static const char *RA =
   "am start --activity-reorder-to-front -n com.retroarch.ra32/com.retroarch.browser.retroactivity.RetroActivityFuture "
   "-e CONFIGFILE /mnt/sdcard/RetroArch/retroarch.cfg";
-static const char *BT = "am start -a android.settings.BLUETOOTH_SETTINGS";
+/* Light re-enumerates the wired controller. Rebind only, never with am-start. */
+static const char *RECONNECT = "sh /data/tsw-reconnect.sh";
 static const char *VUP = "input keyevent 24";
 static const char *VDN = "input keyevent 25";
 
@@ -66,8 +70,8 @@ int main(void){
         while(read(fd,&ev,sizeof(ev))==(int)sizeof(ev)){
             if(ev.type!=EV_KEY || ev.value!=1) continue;   /* key down only */
             switch(ev.code){
-                case KEY_HOME:       run(RA);  break;
-                case KEY_MUTE:       run(BT);  break;
+                case KEY_HOME:       run(RA);        break;
+                case KEY_MUTE:       run(RECONNECT); break;
                 case KEY_VOLUMEUP:   run(VUP); break;
                 case KEY_VOLUMEDOWN: run(VDN); break;
             }
