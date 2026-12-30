@@ -12,6 +12,16 @@ busybox mkdir -p $ROMS
 busybox grep -q " $ROMS " /proc/mounts || busybox mount -t ext4 -o ro,noatime $ROMDEV $ROMS 2>/data/roms-mount.log
 busybox pgrep -f tsw-pad-bridge >/dev/null 2>&1 || busybox setsid /data/tsw-pad-bridge 127.0.0.1 55400 </dev/null >/data/bridge.log 2>&1 &
 busybox pgrep -f /data/tsw-keys >/dev/null 2>&1 || busybox setsid /data/tsw-keys </dev/null >/data/keys-daemon.log 2>&1 &
+# Cores self-heal: RetroArch's core dir lives in its app data and is wiped if the
+# app is ever reinstalled. Keep a copy on the card and restore it when it's missing.
+CORES=/data/data/com.retroarch.ra32/cores
+CORESBAK=/mnt/sdcard/RetroArch/cores-backup
+if [ -d "$CORESBAK" ] && [ -z "$(busybox ls $CORES/*.so 2>/dev/null)" ]; then
+  busybox mkdir -p $CORES
+  busybox cp $CORESBAK/*.so $CORES/ 2>/dev/null
+  busybox chown 10048:10048 $CORES/*.so 2>/dev/null
+  busybox chmod 644 $CORES/*.so 2>/dev/null
+fi
 am start -n com.android.gallery3d/.app.MovieActivity -d file:///mnt/sdcard/intro.mp4 -t video/mp4 >/dev/null 2>&1
 busybox sleep 11
 am start -n com.retroarch.ra32/com.retroarch.browser.retroactivity.RetroActivityFuture -e CONFIGFILE /mnt/sdcard/RetroArch/retroarch.cfg
