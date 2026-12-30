@@ -35,6 +35,29 @@ with `tools/tsw-sh.py` (telnet 2323). Non-standard ports aren't firewalled.
 - Menu = `rgui` (lightweight; touch works in it).
 - The Crestron kiosk launcher is disabled: `pm disable air.air.Core3Launcher`.
 
+## Games storage (the big ROM library)
+
+The 32 GB card's partition table from the original image only described the first
+~4 GB; the rest was unallocated. We added a **logical partition p9** in that free
+space (grew the extended partition p4 to the card end, appended an EBR — see
+`tools/part-compute.py`; verified on a loopback copy before touching the card).
+`mmcblk0p9` is **28.5 GB**, ext4, mounted **read-only** at
+`/mnt/sdcard/RetroArch/roms` so yanking power can't corrupt it (saves/states go to
+`/mnt/sdcard/RetroArch/{saves,states}` on p5, read-write).
+
+- **Format gotcha:** a modern `mkfs.ext4` (WSL) enables `metadata_csum` / `64bit` /
+  `orphan_file`, which this panel's 2013 kernel + e2fsprogs 1.42.9 **cannot mount**
+  ("unsupported feature(s)"). Rebuild with
+  `mkfs.ext4 -O ^64bit,^metadata_csum,^metadata_csum_seed,^orphan_file,^fast_commit`.
+- Built the ext4 as a 7 GB image in WSL (loopback), copied all ROMs in, wrote it to
+  the card at p9's offset with `tools/write-multi.ps1` (removable media → no
+  `wsl --mount`; raw PowerShell write + read-back SHA verify), then on the panel grew
+  it to fill p9: `e2fsck -f -y … && resize2fs -p …` **run detached** (`busybox setsid`)
+  so it isn't killed when the shell session closes.
+- Library: ~1,904 games — **762 SNES** (`snes9x2010`), **847 Genesis**
+  (`genesis_plus_gx`), **295 N64** (`mupen64plus_next_gles2`). SNES + most Genesis are
+  mixed in the top folder; `NINTENDO 64/` is separate.
+
 ## Controller — the hard part
 
 The Crestron Android framework **does not deliver external gamepad input to apps**
@@ -58,11 +81,13 @@ Remote** UDP packets to `127.0.0.1:55400`, bypassing the framework entirely.
 (it grabs the input devices), finds the 8BitDo node, starts the bridge detached, and
 launches RetroArch. Run it after each boot until a true boot-autostart is in place.
 
-## Still open
+## Still open / nice-to-have
 
-- **Boot-straight-to-RetroArch**: needs an autostart hook. RetroArch isn't a HOME
-  app and there's no stock `/data` boot hook; the clean route is a small hook on the
-  (writable) eMMC `/system`, done carefully with a backup + the Crestron `.puf` restore
-  as the safety net.
-- ROMs: copy onto `/mnt/sdcard/RetroArch/roms`.
-- N64 speed on the Mali-450 will vary by title.
+- **Boot-straight-to-RetroArch: DONE.** Hook appended to eMMC
+  `/system/bin/logBootComplete.sh` (backup at `/data/logBootComplete.sh.bak`) runs
+  `/data/tsw-games-up.sh` ~8 s after boot: mounts the games partition, starts the
+  bridge + side-key watcher, plays the 10 s intro, launches RetroArch.
+- **ROMs: DONE** (see Games storage).
+- Sort SNES vs Genesis into per-system folders (they share `.zip`; remount rw to do it).
+- Per-system core associations / playlists so picking a game doesn't prompt for a core.
+- N64 speed on the Mali-450 varies by title.

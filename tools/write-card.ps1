@@ -1,6 +1,8 @@
 # Write a full disk image to the microSD card, then read it back and compare hashes.
 # Guarded: refuses anything that isn't the expected removable card-reader disk.
-# Elevated PowerShell required. Adapted from the Crestron-To-Doom write tooling.
+# Releases the card by locking + dismounting its volume(s) (removable media can't go
+# "offline"), holding those handles open across the raw write.
+# Elevated PowerShell required.
 param(
     [Parameter(Mandatory=$true)][int]$Disk,
     [Parameter(Mandatory=$true)][int64]$ExpectSize,   # exact card size in bytes
@@ -11,8 +13,8 @@ $ErrorActionPreference = 'Stop'
 $log = "$Image.write.log"
 function Say($m){ $m; Add-Content -Path $log -Value $m -Encoding ascii }
 Set-Content -Path $log -Value "Started $(Get-Date -Format s)" -Encoding ascii
-try {
-    Add-Type @"
+
+Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
@@ -20,14 +22,20 @@ public static class RawDisk {
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
     public static extern SafeFileHandle CreateFile(string name, uint access, uint share,
         IntPtr sec, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    public static extern bool DeviceIoControl(SafeFileHandle h, uint code, IntPtr inBuf,
+        uint inSz, IntPtr outBuf, uint outSz, out uint ret, IntPtr overlapped);
 }
 "@
+$LOCK=0x00090018; $DISMOUNT=0x00090020   # FSCTL_LOCK_VOLUME, FSCTL_DISMOUNT_VOLUME
+$volHandles = @()
+try {
     if (-not (Test-Path $Image)) { throw "Image $Image not found." }
     $imgLen = (Get-Item $Image).Length
     $fileHash = (Get-FileHash $Image -Algorithm SHA256).Hash.ToLower()
     Say "Image      : $Image ($imgLen bytes)"
     Say "Image hash : $fileHash"
-    if ($ExpectHash -and $ExpectHash.ToLower() -ne $fileHash) { throw "Image hash does not match ExpectHash. Refusing." }
+    if ($ExpectHash -and $ExpectHash.ToLower() -ne $fileHash) { throw "Image hash != ExpectHash. Refusing." }
 
     $d = Get-Disk -Number $Disk
     Say "Disk $Disk    : $($d.FriendlyName), $($d.BusType), $($d.Size) bytes"
@@ -36,15 +44,26 @@ public static class RawDisk {
     if ($d.IsSystem -or $d.IsBoot)      { throw "Disk $Disk is a system/boot disk. Refusing." }
     if ($imgLen -gt $d.Size)            { throw "Image is larger than the card. Refusing." }
 
-    Say "Taking disk offline to release the Windows volume..."
-    Set-Disk -Number $Disk -IsOffline $true
-    Start-Sleep -Milliseconds 500
+    # Lock + dismount every volume on this disk, keeping the handles open.
+    $letters = Get-Partition -DiskNumber $Disk -ErrorAction SilentlyContinue |
+               Where-Object DriveLetter | Select-Object -ExpandProperty DriveLetter
+    foreach ($L in $letters) {
+        Say "Locking volume ${L}: ..."
+        $vh = [RawDisk]::CreateFile("\\.\${L}:", [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+        if ($vh.IsInvalid) { throw "Open volume ${L}: failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+        $r=0
+        if (-not [RawDisk]::DeviceIoControl($vh,[uint32]$LOCK,[IntPtr]::Zero,0,[IntPtr]::Zero,0,[ref]$r,[IntPtr]::Zero)) {
+            throw "Lock ${L}: failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
+        }
+        [void][RawDisk]::DeviceIoControl($vh,[uint32]$DISMOUNT,[IntPtr]::Zero,0,[IntPtr]::Zero,0,[ref]$r,[IntPtr]::Zero)
+        $volHandles += $vh
+    }
 
-    $h = [RawDisk]::CreateFile("\\.\PHYSICALDRIVE$Disk", [uint32]3221225472 <# GENERIC_READ|GENERIC_WRITE #>, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
-    if ($h.IsInvalid) { throw "Open for write failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
+    $h = [RawDisk]::CreateFile("\\.\PHYSICALDRIVE$Disk", [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+    if ($h.IsInvalid) { throw "Open disk for write failed: Win32 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
     $dev = New-Object IO.FileStream($h, [IO.FileAccess]::ReadWrite, 4MB)
     $src = [IO.File]::OpenRead($Image)
-    $buf = New-Object byte[] (4MB); $done = [int64]0; $sw=[Diagnostics.Stopwatch]::StartNew()
+    $buf = New-Object byte[] (4MB); $done=[int64]0; $sw=[Diagnostics.Stopwatch]::StartNew()
     try {
         while ($true) {
             $n = $src.Read($buf,0,$buf.Length); if ($n -le 0) { break }
@@ -55,7 +74,6 @@ public static class RawDisk {
     } finally { $src.Close() }
     Say "Wrote $done bytes in $([int]$sw.Elapsed.TotalSeconds) s"
 
-    # Read the same number of bytes back and hash them.
     $dev.Position = 0
     $sha = [Security.Cryptography.SHA256]::Create(); $rd=[int64]0
     while ($rd -lt $imgLen) {
@@ -72,5 +90,5 @@ public static class RawDisk {
 } catch {
     Say "RESULT: ERROR $($_.Exception.Message)"
 } finally {
-    try { Set-Disk -Number $Disk -IsOffline $false } catch {}
+    foreach ($vh in $volHandles) { try { $vh.Close() } catch {} }
 }
