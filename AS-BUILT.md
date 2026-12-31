@@ -54,9 +54,28 @@ space (grew the extended partition p4 to the card end, appended an EBR — see
   `wsl --mount`; raw PowerShell write + read-back SHA verify), then on the panel grew
   it to fill p9: `e2fsck -f -y … && resize2fs -p …` **run detached** (`busybox setsid`)
   so it isn't killed when the shell session closes.
-- Library: ~1,904 games — **762 SNES** (`snes9x2010`), **847 Genesis**
-  (`genesis_plus_gx`), **295 N64** (`mupen64plus_next_gles2`). SNES + most Genesis are
-  mixed in the top folder; `NINTENDO 64/` is separate.
+- Library: **762 SNES** (`snes9x2010`), **847 Genesis** (`genesis_plus_gx`), **295 N64**
+  (`mupen64plus_next_gles2`), plus added later: **144 GBA** (`mgba`), **9 PS1**
+  (`pcsx_rearmed`), **11 Sega CD** (`genesis_plus_gx`). ~2,060 games, ~12.5 GB, ~14 GB free.
+
+## Adding systems over the network (no card pull)
+
+Done entirely over the LAN (panel is reassembled). Method:
+- `mount -o remount,rw /dev/block/mmcblk0p9 /mnt/sdcard/RetroArch/roms` to open the ROM
+  partition, transfer, then remount `ro` again (power-off safety). Boot still mounts it `ro`.
+- Transfer = PC `python -m http.server` in the ROMs dir + a generated panel script that
+  `curl`s each file (skip-if-exists, so it resumes). ~5 GB in ~5 min. **Cores** come from
+  the libretro nightly buildbot; **BIOS** go in `/mnt/sdcard/RetroArch/system`
+  (`SCPH1001.BIN` for PS1 — auto-detected; `bios_CD_U.bin` for Sega CD — required).
+- Playlists for the new systems: `panel/gen-playlists2.sh` (GBA `.gba`, PS1/Sega CD `.chd`).
+- **Sega CD conversion** (`tools/segacd-convert.sh`, run in WSL): the rips were ISO+MP3,
+  which RetroArch can't read. Per game: unrar/unar extract → `ffmpeg` MP3→WAV (PCM) → write
+  a `.cue` (ISO = `MODE1/2048`, WAVs = `AUDIO`) → `chdman createcd` → CHD. Needs
+  `ffmpeg` + `mame-tools` + `unrar`/`unar` in WSL. (Windows 7-Zip can't be driven with WSL
+  paths — use WSL-native extractors.)
+- GBA was curated to ~144 marquee titles (the full set is 14 GB; the card only had ~21 GB
+  free). To add more later: drop files in `Downloads\ROMs`, remount p9 rw, re-run the
+  transfer + `gen-playlists2.sh`.
 
 ## Controller — the hard part
 
