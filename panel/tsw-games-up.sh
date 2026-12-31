@@ -4,6 +4,12 @@
 ROMS=/mnt/sdcard/RetroArch/roms
 ROMDEV=/dev/block/mmcblk0p9
 stop platformd 2>/dev/null
+# Time: the panel may have no RTC battery, so set the timezone (Central) and sync
+# NTP whenever we're online, then write it to the hardware clock. Offline during
+# transport is fine - it corrects itself on the next online boot. Detached so it
+# never blocks the UI.
+setprop persist.sys.timezone America/Chicago
+busybox setsid sh -c 'for i in 1 2 3 4 5 6; do busybox ntpd -nq -p pool.ntp.org >/dev/null 2>&1 && { busybox hwclock -w -u 2>/dev/null; break; }; busybox sleep 15; done' </dev/null >/dev/null 2>&1 &
 # Games live on their own partition. Mounted read-only so pulling the power can't
 # damage it (saves go to /mnt/sdcard/RetroArch/saves). To add games:
 #   busybox mount -o remount,rw /mnt/sdcard/RetroArch/roms

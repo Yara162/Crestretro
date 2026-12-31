@@ -121,6 +121,36 @@ reads the panel's side hard-keys (on the `ft5x06` touch device, `event1`) and ac
   we're wired now.
 - **Up / Down** → volume (`input keyevent 24/25`).
 
+## Front-end: Ozone menu, playlists, artwork
+
+- **Menu driver = Ozone** (graphical, sidebar + thumbnail panel; runs smoothly here —
+  XMB-level pretty without XMB's weight). Needs the **assets pack**: download
+  `https://buildbot.libretro.com/assets/frontend/assets.zip` (~75 MB), unzip to
+  `/mnt/sdcard/RetroArch/assets`, set `assets_directory` to it. RGUI (text-only) was the
+  fallback and needs no assets.
+- **Playlists**: generated directly as RetroArch 1.15 JSON `.lpl` (see
+  `panel/gen-playlists.sh`) from the sorted ROM folders — one per system, `db_name` set to
+  the canonical libretro system name so artwork matches. No-Intro filenames need no JSON
+  escaping. **Gotcha:** set `playlist_directory` **explicitly** to
+  `/mnt/sdcard/RetroArch/playlists` — "default" resolved elsewhere, so Ozone showed the
+  system tabs but "no playlist entries available". N64 ROMs are `.z64/.n64/.v64` (not zip).
+- **Artwork (boxart)**: `network_on_demand_thumbnails = "true"` + `menu_thumbnails = "3"`
+  downloads boxart from `thumbnails.libretro.com` as you scroll (panel has internet).
+  **Gotcha:** the `thumbnails` dir must be writable by RetroArch's app user — if root
+  created it, downloads fail with "Failed to create the directory"; `chmod 777
+  /mnt/sdcard/RetroArch/thumbnails`. SNES/Genesis match well (No-Intro names); N64 artwork
+  is sparse (GoodN64-style filenames don't match the DB — bulk-rename later for art).
+- **Favorites**: from any playlist entry, open its menu and "Add to Favorites" → a
+  Favorites playlist at the top. Works with the controller.
+
+## Time
+
+The panel has an RTC (`/dev/rtc0`) and busybox `ntpd`. The boot script sets the timezone
+(`persist.sys.timezone = America/Chicago`) and runs a detached NTP sync, then writes the
+hardware clock (`ntpd -nq -p pool.ntp.org` + `hwclock -w -u`). Corrects itself on any
+online boot; holds through an offline transport stretch if the RTC battery is good.
+Timezone only applies to the clock display after a reboot.
+
 ## Still open / nice-to-have
 
 - **Boot-straight-to-RetroArch: DONE.** Hook appended to eMMC
@@ -131,8 +161,9 @@ reads the panel's side hard-keys (on the `ft5x06` touch device, `event1`) and ac
 - **ROMs: DONE** (see Games storage).
 - **Overlays off:** `fps_show`/`framecount_show`/`memory_show`/`statistics_show = false`
   (do **not** use `video_font_enable=false` — it segfaults RetroArch on input).
+- **Playlists + artwork + Ozone menu + clock/NTP: DONE** (see sections above).
+- **ROMs sorted** into per-system folders (SNES/Genesis/N64) — done.
 - Touch launcher (`tools/tsw-launcher.c` + `tools/launcher-index.html`): a localhost
-  web game-picker, built but not wired into autostart (controller now drives RA directly).
-- Sort SNES vs Genesis into per-system folders (they share `.zip`; remount rw to do it).
-- Fullscreen is pillarboxed; try `aspect_ratio_index` custom + `custom_viewport_*`.
+  web game-picker, built but not wired into autostart (controller drives RA directly now).
+- Bulk-rename N64 ROMs to No-Intro names if you want N64 boxart to match the DB.
 - N64 speed on the Mali-450 varies by title.
